@@ -86,9 +86,6 @@ export function JobSetupForm({ onSubmit, isLoading, loadingStep }: JobSetupFormP
             minLength={50}
             disabled={isLoading}
           />
-          <p className="text-xs text-gray-400 mt-1">
-            {jobDescription.length}/50 characters minimum
-          </p>
         </div>
 
         <div>
