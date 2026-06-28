@@ -4,9 +4,8 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/auth-provider";
 import { JobSetupForm } from "@/components/job-setup-form";
-import { SessionList } from "@/components/session-list";
+import { SessionList, type ProfileWithSessions } from "@/components/session-list";
 import { Button } from "@/components/ui/button";
-import type { InterviewProfile } from "@/lib/types";
 import { getSupabase } from "@/lib/supabase";
 import {
   Search,
@@ -142,7 +141,7 @@ export default function HomePage() {
   const [showForm, setShowForm] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [loadingStep, setLoadingStep] = useState("");
-  const [profiles, setProfiles] = useState<InterviewProfile[]>([]);
+  const [profiles, setProfiles] = useState<ProfileWithSessions[]>([]);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -151,16 +150,39 @@ export default function HomePage() {
       return;
     }
 
-    async function loadProfiles() {
+    async function loadData() {
       const supabase = getSupabase();
-      const { data } = await supabase
-        .from("profiles")
-        .select("*")
-        .order("created_at", { ascending: false });
 
-      if (data) {
+      const [profilesRes, sessionsRes, reviewsRes] = await Promise.all([
+        supabase.from("profiles").select("*").order("created_at", { ascending: false }),
+        supabase.from("sessions").select("id, profile_id, round_type, created_at").order("created_at", { ascending: false }),
+        supabase.from("reviews").select("session_id, overall_score"),
+      ]);
+
+      const reviewBySession = new Map<string, number>();
+      if (reviewsRes.data) {
+        for (const r of reviewsRes.data) {
+          reviewBySession.set(r.session_id, r.overall_score);
+        }
+      }
+
+      const sessionsByProfile = new Map<string, { id: string; roundType: string; createdAt: string; reviewScore?: number }[]>();
+      if (sessionsRes.data) {
+        for (const s of sessionsRes.data) {
+          const list = sessionsByProfile.get(s.profile_id) || [];
+          list.push({
+            id: s.id,
+            roundType: s.round_type,
+            createdAt: s.created_at,
+            reviewScore: reviewBySession.get(s.id),
+          });
+          sessionsByProfile.set(s.profile_id, list);
+        }
+      }
+
+      if (profilesRes.data) {
         setProfiles(
-          data.map((row) => ({
+          profilesRes.data.map((row) => ({
             id: row.id,
             company: row.company,
             jobTitle: row.job_title,
@@ -170,11 +192,12 @@ export default function HomePage() {
             competencies: row.competencies,
             detectedSeniority: row.detected_seniority,
             createdAt: row.created_at,
+            sessions: sessionsByProfile.get(row.id) || [],
           }))
         );
       }
     }
-    loadProfiles();
+    loadData();
   }, [user]);
 
   const handleSubmit = async (data: {
@@ -256,6 +279,7 @@ export default function HomePage() {
         <SessionList
           profiles={profiles}
           onSelect={(id) => router.push(`/profile/${id}`)}
+          onSessionSelect={(id) => router.push(`/review/${id}`)}
         />
       )}
 
