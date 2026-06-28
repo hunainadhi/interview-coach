@@ -62,7 +62,7 @@ export function ChatInterface({
           <div className="w-2 h-2 rounded-full bg-green-500" />
           <span className="text-sm font-medium text-gray-700">Interview in progress</span>
         </div>
-        <Button variant="secondary" size="sm" onClick={onEnd}>
+        <Button variant="destructive" size="sm" onClick={onEnd}>
           <Square className="w-3 h-3 mr-1.5" />
           End Interview
         </Button>
