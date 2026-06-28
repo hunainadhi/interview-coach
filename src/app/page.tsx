@@ -2,11 +2,12 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { useAuth } from "@/components/auth-provider";
 import { JobSetupForm } from "@/components/job-setup-form";
 import { SessionList } from "@/components/session-list";
 import { Button } from "@/components/ui/button";
 import type { InterviewProfile } from "@/lib/types";
-import { supabase } from "@/lib/supabase";
+import { getSupabase } from "@/lib/supabase";
 import {
   Search,
   MessageSquare,
@@ -137,6 +138,7 @@ function WhyItWorks() {
 
 export default function HomePage() {
   const router = useRouter();
+  const { user } = useAuth();
   const [showForm, setShowForm] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [loadingStep, setLoadingStep] = useState("");
@@ -144,7 +146,13 @@ export default function HomePage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (!user) {
+      setProfiles([]);
+      return;
+    }
+
     async function loadProfiles() {
+      const supabase = getSupabase();
       const { data } = await supabase
         .from("profiles")
         .select("*")
@@ -167,7 +175,7 @@ export default function HomePage() {
       }
     }
     loadProfiles();
-  }, []);
+  }, [user]);
 
   const handleSubmit = async (data: {
     company: string;
@@ -193,6 +201,10 @@ export default function HomePage() {
       }
 
       const profile = await res.json();
+
+      if (!profile.saved) {
+        sessionStorage.setItem(`profile-${profile.id}`, JSON.stringify(profile));
+      }
 
       setLoadingStep("Redirecting to profile...");
       router.push(`/profile/${profile.id}`);
@@ -240,10 +252,12 @@ export default function HomePage() {
         )}
       </div>
 
-      <SessionList
-        profiles={profiles}
-        onSelect={(id) => router.push(`/profile/${id}`)}
-      />
+      {user && (
+        <SessionList
+          profiles={profiles}
+          onSelect={(id) => router.push(`/profile/${id}`)}
+        />
+      )}
 
       <footer className="border-t border-gray-200 py-8 mt-8 text-center text-xs text-gray-400">
         Interview Coach uses AI to research companies and simulate interviews.

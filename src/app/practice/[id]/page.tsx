@@ -4,10 +4,11 @@ import { useState, useEffect, useRef, use, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
+import { useAuth } from "@/components/auth-provider";
 import { ChatInterface } from "@/components/chat-interface";
 import { Button } from "@/components/ui/button";
 import type { InterviewProfile } from "@/lib/types";
-import { supabase } from "@/lib/supabase";
+import { getSupabase } from "@/lib/supabase";
 import { ArrowLeft } from "lucide-react";
 
 function InterviewChat({
@@ -83,6 +84,7 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
   const { id } = use(params);
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { user } = useAuth();
   const roundType = searchParams.get("round") || "Behavioral";
   const [profile, setProfile] = useState<InterviewProfile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -90,29 +92,42 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
 
   useEffect(() => {
     async function load() {
-      const { data } = await supabase
-        .from("profiles")
-        .select("*")
-        .eq("id", id)
-        .single();
+      if (user) {
+        const supabase = getSupabase();
+        const { data } = await supabase
+          .from("profiles")
+          .select("*")
+          .eq("id", id)
+          .single();
 
-      if (data) {
-        setProfile({
-          id: data.id,
-          company: data.company,
-          jobTitle: data.job_title,
-          jobDescription: data.job_description,
-          resume: data.resume,
-          research: data.research,
-          competencies: data.competencies,
-          detectedSeniority: data.detected_seniority,
-          createdAt: data.created_at,
-        });
+        if (data) {
+          setProfile({
+            id: data.id,
+            company: data.company,
+            jobTitle: data.job_title,
+            jobDescription: data.job_description,
+            resume: data.resume,
+            research: data.research,
+            competencies: data.competencies,
+            detectedSeniority: data.detected_seniority,
+            createdAt: data.created_at,
+          });
+          setLoading(false);
+          return;
+        }
       }
+
+      const stored = sessionStorage.getItem(`profile-${id}`);
+      if (stored) {
+        setProfile(JSON.parse(stored));
+        setLoading(false);
+        return;
+      }
+
       setLoading(false);
     }
     load();
-  }, [id]);
+  }, [id, user]);
 
   const handleEnd = async (chatMessages: { role: string; content: string }[]) => {
     if (chatMessages.length < 2) {
@@ -121,18 +136,32 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
     }
 
     setEnding(true);
+    const sessionId = crypto.randomUUID();
+
     try {
-      const sessionId = crypto.randomUUID();
-
-      const { error } = await supabase.from("sessions").insert({
-        id: sessionId,
-        profile_id: id,
-        round_type: roundType,
-        messages: chatMessages,
-        created_at: new Date().toISOString(),
-      });
-
-      if (error) throw error;
+      if (user) {
+        const supabase = getSupabase();
+        const { error } = await supabase.from("sessions").insert({
+          id: sessionId,
+          profile_id: id,
+          round_type: roundType,
+          messages: chatMessages,
+          created_at: new Date().toISOString(),
+          user_id: user.id,
+        });
+        if (error) throw error;
+      } else {
+        sessionStorage.setItem(
+          `session-${sessionId}`,
+          JSON.stringify({
+            id: sessionId,
+            profileId: id,
+            roundType,
+            messages: chatMessages,
+            createdAt: new Date().toISOString(),
+          })
+        );
+      }
 
       router.push(`/review/${sessionId}`);
     } catch (err) {

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getMinimaxClient } from "@/lib/ai";
 import { researchCompany } from "@/lib/search";
 import { buildResearchPrompt } from "@/lib/prompts";
-import { supabase } from "@/lib/supabase";
+import { getServerSupabase } from "@/lib/supabase-server";
 
 const requestSchema = z.object({
   company: z.string().min(1),
@@ -29,9 +29,7 @@ export async function POST(req: Request) {
     });
 
     let responseText = completion.choices[0]?.message?.content || "{}";
-    // Strip MiniMax thinking tags if present
     responseText = responseText.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
-    // Extract JSON from markdown code blocks if present
     const jsonMatch = responseText.match(/```(?:json)?\s*([\s\S]*?)```/);
     if (jsonMatch) responseText = jsonMatch[1].trim();
     const parsed = JSON.parse(responseText);
@@ -58,21 +56,27 @@ export async function POST(req: Request) {
       createdAt: now,
     };
 
-    const { error } = await supabase.from("profiles").insert({
-      id: profile.id,
-      company: profile.company,
-      job_title: profile.jobTitle,
-      job_description: profile.jobDescription,
-      resume: profile.resume,
-      research: profile.research,
-      competencies: profile.competencies,
-      detected_seniority: profile.detectedSeniority,
-      created_at: profile.createdAt,
-    });
+    const supabase = await getServerSupabase();
+    const { data: { user } } = await supabase.auth.getUser();
 
-    if (error) throw new Error(error.message || JSON.stringify(error));
+    if (user) {
+      const { error } = await supabase.from("profiles").insert({
+        id: profile.id,
+        company: profile.company,
+        job_title: profile.jobTitle,
+        job_description: profile.jobDescription,
+        resume: profile.resume,
+        research: profile.research,
+        competencies: profile.competencies,
+        detected_seniority: profile.detectedSeniority,
+        created_at: profile.createdAt,
+        user_id: user.id,
+      });
 
-    return NextResponse.json(profile);
+      if (error) throw new Error(error.message || JSON.stringify(error));
+    }
+
+    return NextResponse.json({ ...profile, saved: !!user });
   } catch (err) {
     if (err instanceof z.ZodError) {
       return NextResponse.json({ error: err.issues }, { status: 400 });

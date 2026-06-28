@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getMinimaxClient } from "@/lib/ai";
 import { buildReviewPrompt } from "@/lib/prompts";
-import { supabase } from "@/lib/supabase";
+import { getServerSupabase } from "@/lib/supabase-server";
 import type { InterviewProfile } from "@/lib/types";
 
 export async function POST(req: Request) {
@@ -42,21 +42,27 @@ export async function POST(req: Request) {
       createdAt: now,
     };
 
-    const { error } = await supabase.from("reviews").insert({
-      id: review.id,
-      session_id: review.sessionId,
-      overall_score: review.overallScore,
-      answer_reviews: review.answerReviews,
-      strengths: review.strengths,
-      weaknesses: review.weaknesses,
-      priority_areas: review.priorityAreas,
-      follow_up_questions: review.followUpQuestions,
-      created_at: review.createdAt,
-    });
+    const supabase = await getServerSupabase();
+    const { data: { user } } = await supabase.auth.getUser();
 
-    if (error) throw error;
+    if (user) {
+      const { error } = await supabase.from("reviews").insert({
+        id: review.id,
+        session_id: review.sessionId,
+        overall_score: review.overallScore,
+        answer_reviews: review.answerReviews,
+        strengths: review.strengths,
+        weaknesses: review.weaknesses,
+        priority_areas: review.priorityAreas,
+        follow_up_questions: review.followUpQuestions,
+        created_at: review.createdAt,
+        user_id: user.id,
+      });
 
-    return NextResponse.json(review);
+      if (error) throw error;
+    }
+
+    return NextResponse.json({ ...review, saved: !!user });
   } catch (err) {
     console.error("Review error:", err);
     return NextResponse.json(

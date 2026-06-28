@@ -2,46 +2,63 @@
 
 import { useState, useEffect, use } from "react";
 import { useRouter } from "next/navigation";
+import { useAuth } from "@/components/auth-provider";
 import { ProfileOverview } from "@/components/profile-overview";
 import { InterviewRounds } from "@/components/interview-rounds";
 import { QuestionCategories } from "@/components/question-categories";
 import { RoundPicker } from "@/components/round-picker";
 import { Button } from "@/components/ui/button";
 import type { InterviewProfile } from "@/lib/types";
-import { supabase } from "@/lib/supabase";
-import { ArrowLeft } from "lucide-react";
+import { getSupabase } from "@/lib/supabase";
+import { ArrowLeft, LogIn } from "lucide-react";
 
 export default function ProfilePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
+  const { user } = useAuth();
   const [profile, setProfile] = useState<InterviewProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [savedToDb, setSavedToDb] = useState(false);
 
   useEffect(() => {
     async function load() {
-      const { data } = await supabase
-        .from("profiles")
-        .select("*")
-        .eq("id", id)
-        .single();
+      if (user) {
+        const supabase = getSupabase();
+        const { data } = await supabase
+          .from("profiles")
+          .select("*")
+          .eq("id", id)
+          .single();
 
-      if (data) {
-        setProfile({
-          id: data.id,
-          company: data.company,
-          jobTitle: data.job_title,
-          jobDescription: data.job_description,
-          resume: data.resume,
-          research: data.research,
-          competencies: data.competencies,
-          detectedSeniority: data.detected_seniority,
-          createdAt: data.created_at,
-        });
+        if (data) {
+          setProfile({
+            id: data.id,
+            company: data.company,
+            jobTitle: data.job_title,
+            jobDescription: data.job_description,
+            resume: data.resume,
+            research: data.research,
+            competencies: data.competencies,
+            detectedSeniority: data.detected_seniority,
+            createdAt: data.created_at,
+          });
+          setSavedToDb(true);
+          setLoading(false);
+          return;
+        }
       }
+
+      const stored = sessionStorage.getItem(`profile-${id}`);
+      if (stored) {
+        setProfile(JSON.parse(stored));
+        setLoading(false);
+        return;
+      }
+
       setLoading(false);
     }
     load();
-  }, [id]);
+  }, [id, user]);
 
   if (loading) {
     return (
@@ -71,6 +88,9 @@ export default function ProfilePage({ params }: { params: Promise<{ id: string }
   }
 
   const handleRoundSelect = (roundType: string) => {
+    if (!savedToDb) {
+      sessionStorage.setItem(`profile-${profile.id}`, JSON.stringify(profile));
+    }
     router.push(`/practice/${profile.id}?round=${encodeURIComponent(roundType)}`);
   };
 
@@ -90,6 +110,21 @@ export default function ProfilePage({ params }: { params: Promise<{ id: string }
         </h1>
         <p className="text-gray-500 mt-1">Your personalized interview preparation</p>
       </div>
+
+      {!user && (
+        <div className="mb-6 p-4 bg-blue-50 border border-blue-200 rounded-lg flex items-center justify-between">
+          <p className="text-sm text-blue-700">
+            Create an account to save this preparation and access it later.
+          </p>
+          <a
+            href="/auth"
+            className="flex items-center gap-1.5 text-sm font-medium text-blue-700 hover:text-blue-900"
+          >
+            <LogIn className="w-4 h-4" />
+            Sign Up
+          </a>
+        </div>
+      )}
 
       <div className="space-y-6">
         <ProfileOverview profile={profile} />
